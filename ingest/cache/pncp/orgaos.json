@@ -1,0 +1,16 @@
+{
+ "ibge": "4219705",
+ "baixadoEm": "2026-12-28",
+ "orgaos": [
+  {
+   "cnpj": "82854670000130",
+   "nome": "MUNICIPIO DE XAXIM",
+   "compras": 464
+  },
+  {
+   "cnpj": "11323985000102",
+   "nome": "FUNDO MUNICIPAL DE SAUDE DE XAXIM",
+   "compras": 136
+  }
+ ]
+}
