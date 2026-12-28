@@ -1,5 +1,9 @@
 // Sincronização diária com as fontes oficiais.
 //
+// Cidades com portal da Betha (que recusa servidores): os gastos vêm dos arquivos de "Dados abertos" baixados à mão
+//   python3 scripts/betha_compactar.py --bruto <pasta dos downloads>   # grava ingest/cache/betha/
+//   npm run ingest -- --ano 2026                                     # monta public/dados/2026/ com eles
+//
 //   npm run ingest -- --ano 2026                 # busca tudo, grava no Supabase (se houver) e exporta public/dataset.json
 //   npm run ingest -- --ano 2026 --sem-banco     # só exporta o JSON (site estático sem banco)
 //   npm run ingest -- --ano 2026 --usar-cache    # reaproveita as respostas já baixadas da API (testes)
@@ -26,6 +30,8 @@ import { calcularProjecao } from './projecao';
 import { gravarAnos } from './anos';
 import { gravarBundle } from './load';
 import { onlyDigits } from './normalize';
+import { cnpjMatriz, lerEmpenhosArq, lerMeta, montarBundleBetha, raizesDoAno } from './sources/betha';
+import { lerPessoalBetha } from './pessoal-betha';
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
@@ -45,6 +51,7 @@ const semBanco = flag('sem-banco') || !DB.url;
 
 async function main() {
   const t0 = Date.now();
+  if (lerMeta() && lerEmpenhosArq(ano).length) return montarBetha(t0);
   console.log(`▶ Olho Vivo ${MUNICIPIO.nome} — sincronização ${ano} (entidades ${SYS523.entidades.join(', ') || 'todas'})`);
 
   console.log('1/6 Empenhos do ano e do anterior (API da prefeitura, 1 chamada por minuto)…');
@@ -158,6 +165,66 @@ async function main() {
   const anos = gravarAnos();
   console.log(`✔ ${saida} (${tamanhos}); anos no site: ${anos.anos.map((a) => a.ano).join(', ')}`);
   console.log(`✔ ${saida}: ${ds.gastos.length} gastos, ${ds.alertas.length} alertas, em ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+}
+
+/** Portal da Betha: monta o ano com os arquivos de "Dados abertos" já convertidos em ingest/cache/betha/. */
+async function montarBetha(t0: number) {
+  const meta = lerMeta()!;
+  const geradoBetha = meta.coletadoEm;
+  const hojeIso = geradoBetha.slice(0, 10);
+  console.log(`▶ Olho Vivo ${MUNICIPIO.nome} — montagem ${ano} com os dados abertos da Betha (baixados em ${hojeIso})`);
+
+  console.log('1/3 Empresas (cadastro de CNPJ da matriz, com cache no repositório)…');
+  const cnpjs = flag('sem-cnpj') ? new Map() : await enriquecerCnpjs(raizesDoAno(ano).map((r) => cnpjMatriz(r)));
+
+  console.log('2/3 Montando gastos, empresas e avisos…');
+  const bundle = montarBundleBetha({
+    ano,
+    cnpjs,
+    fontesDescritas: [
+      `Portal da Transparência de ${MUNICIPIO.nome}, dados abertos (Execução Detalhada de Despesas, Contratos e Diárias)`,
+      'Cadastro de CNPJ da Receita Federal (via BrasilAPI), pela raiz do CNPJ publicada no portal',
+      ...(existsSync('ingest/cache/pncp') ? ['Portal Nacional de Contratações Públicas (contratos)'] : []),
+      ...(existsSync('ingest/cache/sancoes/sancoes.json') ? ['CEIS e CNEP da Controladoria-Geral da União (empresas punidas)'] : []),
+    ],
+  });
+  console.log(`    ${bundle.empenhos.length} gastos · ${bundle.fornecedores.length} credores · ${bundle.licitacoes.length} licitações · ${bundle.alertas.length} avisos`);
+
+  console.log('3/3 Gravando…');
+  const ids = idsDosFornecedores(bundle);
+  const ds = paraDataset(bundle, { origem: 'oficial', hoje: hojeIso, idsFornecedor: ids });
+  ds.geradoEm = geradoBetha;
+  ds.dadosAte = meta.ate?.[String(ano)] ?? null;
+  ds.pessoal = lerPessoalBetha(ano, undefined, undefined, hojeIso, geradoBetha);
+  ds.receitas = lerReceitas(ano);
+  ds.contas = lerContas(ano);
+  ds.eleitos = lerEleitos(ano);
+  ds.emendas = lerEmendas(ano);
+  ds.contratosPncp = resumoContratosPncp(ano);
+  if (anoCorrente) ds.projecao = calcularProjecao(ano);
+  console.log(ds.pessoal ? `    servidores: ${ds.pessoal.servidores.length} pessoas (folha ${ds.pessoal.referencia})` : '    servidores: sem dados');
+  if (ds.gastos.length < 100) {
+    console.error(`✖ Só ${ds.gastos.length} gastos com data. ${saida} mantido como estava.`);
+    process.exit(2);
+  }
+  const tamanhos = gravarArquivos(ds, saida);
+  const meses = mesesComGastos(bundle);
+  for (const n of existsSync(saida) ? readdirSync(saida) : []) {
+    if (/^\d{2}$/.test(n) && !meses.includes(Number(n))) rmSync(`${saida}/${n}`, { recursive: true, force: true });
+  }
+  for (const m of meses) {
+    const dm = paraDataset(bundle, { origem: 'oficial', hoje: hojeIso, idsFornecedor: ids, mes: m });
+    dm.geradoEm = geradoBetha;
+    dm.dadosAte = m === meses.at(-1) ? ds.dadosAte : null;
+    dm.pessoal = lerPessoalBetha(ano, m, undefined, hojeIso, geradoBetha);
+    dm.receitas = lerReceitas(ano, m);
+    dm.emendas = lerEmendas(ano, m);
+    gravarArquivos(dm, `${saida}/${String(m).padStart(2, '0')}`);
+  }
+  console.log(`    meses: ${meses.length} (${meses.map((m) => String(m).padStart(2, '0')).join(' ')})`);
+  const anos = gravarAnos();
+  console.log(`✔ ${saida} (${tamanhos}); anos no site: ${anos.anos.map((a) => a.ano).join(', ')}`);
+  console.log(`✔ ${ds.gastos.length} gastos, ${ds.alertas.length} avisos, em ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }
 
 /**

@@ -260,15 +260,21 @@ with sync_playwright() as p:
     # Link compartilhado de um gasto com itens e foto (só quando a fonte traz os itens das compras)
     _compras = json.load(open(f'public/dados/{_ANOS["padrao"]}/compras.json')).get('compras') or {}
     if _compras:
-        # um gasto ligado a uma compra com itens (de preferência com foto); os dados mudam a cada coleta
+        # um gasto ligado a uma compra com itens (de preferência com foto); os dados mudam a cada coleta.
+        # Na Betha o id leva a letra do órgão: s = Fundo de Saúde, c = Câmara
         _ext = json.load(open(f'public/dados/{_ANOS["padrao"]}/extrato.json'))['gastosC']
-        _ic, _in = _ext['chaves'].index('compraId'), _ext['chaves'].index('numero')
-        _cands = [(l[_in], _ext['dic']['compraId'][l[_ic]]) for l in _ext['linhas'] if l[_ic] is not None and _ext['dic']['compraId'][l[_ic]] in _compras]
-        _cands.sort(key=lambda c: not any(len(i) > 5 and i[5] for i in _compras[c[1]]['itens']))
-        _num, _cid = _cands[0]
-        pg.goto(URL + f'/gastos/?e={_ANOS["padrao"]}-{_num}', wait_until='networkidle')
+        _ch = _ext['chaves']
+        _ic, _in = _ch.index('compraId'), _ch.index('numero')
+        _ie = _ch.index('entidade') if 'entidade' in _ch else None
+        _cands = [l for l in _ext['linhas'] if l[_ic] is not None and _ext['dic']['compraId'][l[_ic]] in _compras]
+        _cands.sort(key=lambda l: not any(len(i) > 5 and i[5] for i in _compras[_ext['dic']['compraId'][l[_ic]]]['itens']))
+        _lin = _cands[0]
+        _cid = _ext['dic']['compraId'][_lin[_ic]]
+        _ent = _ext['dic']['entidade'][_lin[_ie]] if _ie is not None and _lin[_ie] is not None else None
+        _pre = {'Fundo Municipal de Saúde': 's', 'Câmara de Vereadores': 'c'}.get(_ent, '')
+        pg.goto(URL + f'/gastos/?e={_ANOS["padrao"]}-{_pre}{_lin[_in]}', wait_until='networkidle')
         expect(dialogo.get_by_text('Itens comprados')).to_be_visible(timeout=10000)
-        expect(dialogo.get_by_text(_compras[_cid]['itens'][0][0][:40]).first).to_be_visible()
+        expect(dialogo.get_by_text(_compras[_cid]['itens'][0][0][:25]).first).to_be_visible()
         foto = dialogo.locator('img[alt^="Imagem ilustrativa"]').first
         if foto.count():
             foto.scroll_into_view_if_needed()

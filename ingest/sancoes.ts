@@ -27,3 +27,15 @@ export function lerSancoes(arquivo = ARQ_SANCOES): Map<string, Sancao[]> {
     return new Map();
   }
 }
+
+/**
+ * Punições de um credor. Na Betha o portal mascara o CNPJ e o credor fica com a raiz ("R12345678"): aí valem as
+ * punições de qualquer CNPJ com a mesma raiz (a punição é da empresa, matriz e filiais).
+ */
+export function porCredor<T>(m: Map<string, T[]>, doc: string | null | undefined): T[] | undefined {
+  if (!doc) return undefined;
+  const raiz = /^R(\d{8})$/.exec(doc)?.[1];
+  if (!raiz) return m.get(doc);
+  const lista = [...m.entries()].filter(([k]) => k.startsWith(raiz)).flatMap(([, v]) => v);
+  return lista.length ? lista : undefined;
+}

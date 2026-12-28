@@ -68,8 +68,12 @@ def data_iso(s):
 def cnpjs_do_site():
     achados = set()
     for f in Path('public/dados').glob('*/extrato.json'):
-        for m in CNPJ.finditer(f.read_text()):
+        t = f.read_text()
+        for m in CNPJ.finditer(t):
             achados.add(''.join(m.groups()))
+        # Betha: o portal mascara o CNPJ e o site guarda só a raiz (8 dígitos)
+        for m in re.finditer(r'"R(\d{8})"', t):
+            achados.add(m.group(1))
     # empresas com contrato publicado no PNCP (scripts/pncp.py), mesmo sem a lista de gastos
     for f in Path('ingest/cache/pncp').glob('contratos-*.json'):
         for c in json.loads(f.read_text()).get('contratos', []):
@@ -93,7 +97,7 @@ def main():
         n = 0
         for r in linhas(caminho):
             doc = re.sub(r'\D', '', campo(r, 'CPF OU CNPJ'))
-            if len(doc) != 14 or doc not in nossos:
+            if len(doc) != 14 or (doc not in nossos and doc[:8] not in nossos):
                 continue
             n += 1
             empresas.setdefault(doc, []).append({

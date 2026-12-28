@@ -41,18 +41,21 @@ jobs:
       - name: Montar o site
         id: sync
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 40
+        # anos com arquivos da Betha (ingest/cache/betha/AAAA/) saem com os gastos; os outros, só com as fontes federais
         run: |
           ATUAL=$(TZ=America/Sao_Paulo date +%Y)
-          for ANO in $((ATUAL-1)) $ATUAL; do
+          ANOS="$((ATUAL-1)) $ATUAL"
+          for D in ingest/cache/betha/20*/; do [ -f "$D/empenhos.json" ] && ANOS="$ANOS $(basename $D)"; done
+          for ANO in $(echo $ANOS | tr ' ' '\n' | sort -u); do
             [ -f ingest/cache/sys523/empenhos-$ANO.json ] || echo '[]' > ingest/cache/sys523/empenhos-$ANO.json
             [ -f ingest/cache/sys523/licitacoes-$ANO.json ] || echo '[]' > ingest/cache/sys523/licitacoes-$ANO.json
-            npm run ingest -- --ano $ANO --usar-cache
+            npm run ingest -- --ano $ANO --usar-cache || echo "$ANO: não montou (fica a versão anterior)"
           done
         env:
           SEM_GASTOS: '1'
           INGEST_CACHE_DIR: ingest/cache
-          CNPJ_OFFLINE: '1'
+          CNPJ_TEMPO_MAX_S: '480'
           SYS523_TENTATIVAS: '1'
           SYS523_TIMEOUT_MS: '5000'
           SYS523_INTERVALO_MS: '0'

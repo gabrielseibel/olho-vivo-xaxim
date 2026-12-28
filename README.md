@@ -38,6 +38,25 @@ Requer Node 20 ou mais novo.
 | TCE-SC | Não publica os gastos dos municípios em dados abertos (as APIs só listam unidades gestoras e municípios). |
 | População | 31.918 habitantes (IBGE, Censo 2022). |
 
+**Gastos e salários (Betha).** O portal recusa acesso vindo de servidores, então os arquivos são baixados num navegador
+comum, em "Dados abertos" (botão "Baixar arquivo", formato JSON), e convertidos:
+
+| No site | Consulta do portal | Nome do arquivo |
+|---|---|---|
+| Gastos, empresas, itens comprados, avisos | Execução Detalhada de Despesas | `execucao-AAAA.json` |
+| Aditivos de contrato | Contratos | `contratos-AAAA.json` |
+| Diárias | Despesas de Diárias e Viagens | `diarias.json` |
+| Salários | Servidores e Remunerações (CSV, um mês por vez) | `<cidade>-folha-AAAA-MM.csv` |
+
+```bash
+python3 scripts/betha_compactar.py --bruto ~/Downloads/<cidade> --atualizado AAAA-MM-DD
+git add ingest/cache/betha && git commit -m "dados: AAAA-MM-DD" && git push
+```
+
+O push monta os anos que têm arquivos (`ingest/cache/betha/AAAA/`) com os gastos; os outros seguem só com as fontes
+federais. O portal mascara o CNPJ (`12.345.678/****-**`): o site usa a raiz para o cadastro da matriz, os contratos do
+PNCP e as punições da CGU.
+
 **Privacidade.** CPF sempre mascarado. Descrições que citam pacientes pelo nome ("levar a paciente FULANA para consulta")
 são publicadas com "(nome omitido)": é dado de saúde de pessoa comum (`ocultarPacientes`, em `ingest/normalize.ts`).
 
